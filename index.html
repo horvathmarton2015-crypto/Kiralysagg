@@ -1,0 +1,574 @@
+
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fantasy Kingdom – Izometrikus Stratégiai Játék</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #1a1a2e; color: #eee; font-family: sans-serif; padding: 1rem; }
+  h1 { font-size: 20px; font-weight: 500; color: #FAC775; margin-bottom: 1rem; text-align: center; }
+
+  #topbar { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: .75rem; }
+  .stat { background: #16213e; border-radius: 8px; padding: 6px 10px; text-align: center; border: 1px solid #0f3460; }
+  .stat-label { font-size: 10px; color: #aaa; margin-bottom: 2px; }
+  .stat-val { font-size: 15px; font-weight: 500; color: #fff; }
+
+  #tabs { display: flex; gap: 6px; margin-bottom: .6rem; }
+  .tab { font-size: 11px; padding: 4px 12px; cursor: pointer; border-radius: 8px;
+         border: 1px solid #333; color: #aaa; background: #16213e; }
+  .tab.on { background: #534AB7; color: #EEEDFE; border-color: #534AB7; }
+
+  #actions { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: .5rem; }
+  button { font-size: 11px; padding: 5px 11px; cursor: pointer; border-radius: 8px;
+           background: transparent; color: #eee; border: 1px solid #555; }
+  button:hover { background: #222; }
+  button.on { background: #185FA5; color: #E6F1FB; border-color: #185FA5; }
+  button:disabled { opacity: .38; cursor: not-allowed; }
+
+  #hint { font-size: 11px; color: #aaa; margin-bottom: .3rem; min-height: 15px; }
+
+  #cw { overflow: auto; background: #0f3460; border-radius: 12px; padding: 4px; position: relative; }
+  canvas { display: block; margin: 0 auto; cursor: pointer; }
+
+  /* Overlay szintváltáshoz */
+  #overlay { display: none; position: absolute; inset: 0;
+             background: rgba(0,0,0,0.78); border-radius: 12px;
+             align-items: center; justify-content: center;
+             flex-direction: column; gap: 12px; z-index: 10; }
+  #overlay.show { display: flex; }
+  #overlay-title { font-size: 28px; font-weight: 500; color: #FAC775; text-align: center; }
+  #overlay-sub { font-size: 14px; color: #C0DD97; text-align: center; max-width: 360px; line-height: 1.5; }
+  #overlay-btn { font-size: 13px; padding: 9px 24px; background: #534AB7; color: #EEEDFE;
+                 border: none; border-radius: 8px; cursor: pointer; margin-top: 4px; }
+  #overlay-btn:hover { background: #7F77DD; }
+
+  #log { background: #16213e; border-radius: 8px; padding: 8px 12px; font-size: 12px;
+         color: #aaa; margin-top: .5rem; min-height: 40px; line-height: 1.7;
+         border: 1px solid #0f3460; }
+  #log b { color: #FAC775; }
+
+  /* Jelmagyarázat */
+  #legend { display: flex; gap: 14px; flex-wrap: wrap; margin: .5rem 0; font-size: 11px; color: #aaa; }
+  .leg { display: flex; align-items: center; gap: 4px; }
+</style>
+</head>
+<body>
+
+<h1>⚔️ Fantasy Kingdom</h1>
+
+<div id="topbar">
+  <div class="stat"><div class="stat-label">Kör</div><div class="stat-val" id="v-round">1</div></div>
+  <div class="stat"><div class="stat-label">💰 Arany</div><div class="stat-val" id="v-gold">20</div></div>
+  <div class="stat"><div class="stat-label">🌲 Fa</div><div class="stat-val" id="v-wood">10</div></div>
+  <div class="stat"><div class="stat-label">🏰 Terület</div><div class="stat-val" id="v-land">1</div></div>
+  <div class="stat"><div class="stat-label">🗼 Tornyok</div><div class="stat-val" id="v-towers">0</div></div>
+  <div class="stat"><div class="stat-label">👹 Ork HP</div><div class="stat-val" id="v-ehp">40</div></div>
+</div>
+
+<div id="tabs"></div>
+
+<div id="actions">
+  <button id="b-expand">🌍 Terjeszkedés (3💰)</button>
+  <button id="b-tower">🗼 Torony (4💰+2🌲)</button>
+  <button id="b-attack">⚔️ Támadás (ingyenes)</button>
+  <button id="b-end">⏭ Kör vége</button>
+</div>
+
+<div id="hint"></div>
+
+<div id="legend">
+  <span class="leg">🏰 Főváros (te)</span>
+  <span class="leg">🏯 Ork vára</span>
+  <span class="leg">🗼 Varázstorony</span>
+  <span class="leg">👹 Ork katona</span>
+  <span class="leg">🌲 Erdő (+fa)</span>
+  <span class="leg">⛰️ Hegy (átjárhatatlan)</span>
+  <span class="leg" style="color:#EF9F27">■ Saját terület</span>
+  <span class="leg" style="color:#F0997B">■ Ellenség</span>
+</div>
+
+<div id="cw">
+  <canvas id="c"></canvas>
+  <div id="overlay">
+    <div id="overlay-title"></div>
+    <div id="overlay-sub"></div>
+    <button id="overlay-btn">Tovább →</button>
+  </div>
+</div>
+
+<div id="log"><b>Üdvözöllek, Király!</b> Nyomj ⚔️ Támadás-t, majd kattints egy 👹 piros keretes orkra!</div>
+
+<script>
+// ============================================================
+// FANTASY KINGDOM – Izometrikus körökre osztott stratégiai játék
+// Mojo-stílusban megírva (HTML5 Canvas + Vanilla JS)
+// ============================================================
+
+// --- KONSTANSOK ---
+const LEVELS = 3;   // szintek száma
+const R = 6;        // sorok
+const C = 8;        // oszlopok
+const TW = 60;      // csempe szélesség (izometrikus)
+const TH = 30;      // csempe magasság
+const LIFT = 26;    // szintek közötti magasságkülönbség
+const CW = 720;     // canvas szélesség
+const CH = 430;     // canvas magasság
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+canvas.width = CW;
+canvas.height = CH;
+
+// --- SZINTNEVEK ÉS SZÖVEGEK ---
+const LEVEL_NAMES = ['Alvilág', 'Középföld', 'Fellegvár'];
+const LEVEL_FLAVOR = [
+  'Az orkok az Alvilág mélyéről törnek elő!',
+  'A Középföld síkságain gyülekeznek az erők!',
+  'A Fellegvárban lakozik az Ork Nagyúr!'
+];
+
+// --- CSEMPE TÍPUSOK ÉS SZÍNEK ---
+// top = felső lap, l = bal oldallap, r = jobb oldallap, icon = emoji
+const TDATA = {
+  empty:           { top: '#97C459', l: '#3B6D11', r: '#27500A', icon: '' },
+  forest:          { top: '#5DCAA5', l: '#0F6E56', r: '#085041', icon: '🌲' },
+  mine:            { top: '#EF9F27', l: '#854F0B', r: '#633806', icon: '' },
+  capital:         { top: '#378ADD', l: '#0C447C', r: '#042C53', icon: '🏰' },
+  tower:           { top: '#7F77DD', l: '#3C3489', r: '#26215C', icon: '🗼' },
+  enemy:           { top: '#F0997B', l: '#993C1D', r: '#712B13', icon: '👹' },
+  'enemy-capital': { top: '#D85A30', l: '#712B13', r: '#4A1B0C', icon: '🏯' },
+  mountain:        { top: '#B4B2A9', l: '#5F5E5A', r: '#444441', icon: '⛰️' },
+};
+
+// --- JÁTÉK ÁLLAPOT ---
+const st = {
+  round: 1,
+  gold: 20,
+  wood: 10,
+  ehp: 40,        // ellenség összesített HP
+  mode: null,     // jelenlegi akció mód: 'expand' | 'tower' | 'attack' | null
+  curLv: 0,       // jelenlegi szint (0-2)
+  sel: null,      // kijelölt cella [r, c]
+  gameOver: false,
+  log: '<b>Üdvözöllek, Király!</b> Nyomj ⚔️ Támadás-t, majd kattints egy 👹 piros keretes orkra!',
+  levels: []      // 3 db 2D tömb, minden szinthez
+};
+
+// --- PÁLYAÉPÍTÉS ---
+function mkGrid() {
+  const g = [];
+  for (let r = 0; r < R; r++) {
+    g[r] = [];
+    for (let c = 0; c < C; c++) g[r][c] = 'empty';
+  }
+  return g;
+}
+
+function initLevel(l) {
+  const g = mkGrid();
+  if (l === 0) {
+    // 1. szint: Alvilág
+    g[3][0] = 'capital';
+    g[0][7] = 'enemy-capital';
+    g[0][4] = 'enemy'; g[0][5] = 'enemy';
+    g[1][5] = 'enemy'; g[1][6] = 'enemy'; g[1][7] = 'enemy';
+    g[2][3] = 'forest'; g[4][2] = 'forest'; g[3][5] = 'forest';
+    g[1][1] = 'mountain'; g[5][6] = 'mountain';
+  } else if (l === 1) {
+    // 2. szint: Középföld
+    g[2][0] = 'capital';
+    g[0][7] = 'enemy-capital';
+    g[0][5] = 'enemy'; g[0][6] = 'enemy'; g[0][7] = 'enemy';
+    g[1][6] = 'enemy'; g[1][7] = 'enemy';
+    g[2][4] = 'forest'; g[4][3] = 'forest';
+    g[0][2] = 'mountain'; g[3][5] = 'mountain';
+  } else {
+    // 3. szint: Fellegvár (nehezebb)
+    g[3][0] = 'capital';
+    g[0][7] = 'enemy-capital';
+    g[0][5] = 'enemy'; g[0][6] = 'enemy'; g[0][7] = 'enemy';
+    g[1][6] = 'enemy'; g[1][7] = 'enemy'; g[2][7] = 'enemy';
+    g[3][3] = 'forest';
+    g[1][3] = 'mountain'; g[4][5] = 'mountain';
+  }
+  return g;
+}
+
+function initLevels() {
+  for (let l = 0; l < LEVELS; l++) st.levels[l] = initLevel(l);
+}
+
+// --- IZOMETRIKUS KOORDINÁTA SZÁMÍTÁS ---
+// (sor, oszlop) → canvas (x, y) koordináta
+function isoX(r, c) { return CW / 2 + (c - r) * (TW / 2); }
+function isoY(r, c, l) { return 90 + (r + c) * (TH / 2) - l * LIFT; }
+
+// --- SEGÉDFÜGGVÉNYEK ---
+function isMine(r, c, l) {
+  const t = (st.levels[l] || [])[r]?.[c];
+  return t === 'mine' || t === 'capital' || t === 'tower';
+}
+function isEnemy(r, c, l) {
+  const t = (st.levels[l] || [])[r]?.[c];
+  return t === 'enemy' || t === 'enemy-capital';
+}
+function countEnemies(l) {
+  let n = 0;
+  for (let r = 0; r < R; r++)
+    for (let c = 0; c < C; c++)
+      if (isEnemy(r, c, l)) n++;
+  return n;
+}
+function countTowers() {
+  let n = 0;
+  for (let l = 0; l < LEVELS; l++)
+    for (let r = 0; r < R; r++)
+      for (let c = 0; c < C; c++)
+        if (st.levels[l][r][c] === 'tower') n++;
+  return n;
+}
+
+// Toronnyal bővített hatótáv: 3 cella, torony nélkül: 1 cella
+function canAttack(r, c) {
+  if (!isEnemy(r, c, st.curLv)) return false;
+  const range = countTowers() > 0 ? 3 : 1;
+  for (let rr = 0; rr < R; rr++)
+    for (let cc = 0; cc < C; cc++)
+      if (isMine(rr, cc, st.curLv) && Math.abs(rr - r) + Math.abs(cc - c) <= range)
+        return true;
+  return false;
+}
+
+function canExpand(r, c) {
+  const t = st.levels[st.curLv][r][c];
+  if (t !== 'empty' && t !== 'forest') return false;
+  const dirs = [[-1,0],[1,0],[0,-1],[0,1]];
+  for (const [dr, dc] of dirs) {
+    const nr = r + dr, nc = c + dc;
+    if (nr >= 0 && nr < R && nc >= 0 && nc < C && isMine(nr, nc, st.curLv)) return true;
+  }
+  if (st.curLv > 0 && isMine(r, c, 0)) return true;
+  return false;
+}
+
+// --- CSEMPE RAJZOLÁSA (izometrikus 3D hatás) ---
+function drawTile(r, c, l, type, sel) {
+  const x = isoX(r, c), y = isoY(r, c, l);
+  const hw = TW / 2, hh = TH / 2, dep = 14;
+  const T = TDATA[type] || TDATA.empty;
+
+  // Felső lap
+  ctx.beginPath();
+  ctx.moveTo(x, y - hh); ctx.lineTo(x + hw, y);
+  ctx.lineTo(x, y + hh); ctx.lineTo(x - hw, y);
+  ctx.closePath();
+  ctx.fillStyle = T.top;
+  ctx.fill();
+
+  // Keret szín: kijelölt / támadható / terjeszkedhető / torony hely
+  let sc = 'rgba(0,0,0,0.2)', sw = 0.7;
+  if (sel)                                           { sc = '#FAC775'; sw = 3; }
+  else if (st.mode === 'attack'  && canAttack(r,c))  { sc = '#E24B4A'; sw = 3; }
+  else if (st.mode === 'expand'  && canExpand(r,c))  { sc = '#639922'; sw = 2.5; }
+  else if (st.mode === 'tower'   && isMine(r,c,l) && type !== 'tower') { sc = '#7F77DD'; sw = 2; }
+  ctx.strokeStyle = sc; ctx.lineWidth = sw; ctx.stroke();
+
+  // Bal oldallap
+  ctx.beginPath();
+  ctx.moveTo(x - hw, y); ctx.lineTo(x, y + hh);
+  ctx.lineTo(x, y + hh + dep); ctx.lineTo(x - hw, y + dep);
+  ctx.closePath();
+  ctx.fillStyle = T.l; ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.12)'; ctx.lineWidth = 0.5; ctx.stroke();
+
+  // Jobb oldallap
+  ctx.beginPath();
+  ctx.moveTo(x + hw, y); ctx.lineTo(x, y + hh);
+  ctx.lineTo(x, y + hh + dep); ctx.lineTo(x + hw, y + dep);
+  ctx.closePath();
+  ctx.fillStyle = T.r; ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.12)'; ctx.lineWidth = 0.5; ctx.stroke();
+
+  // Ikon (emoji)
+  if (T.icon) {
+    ctx.font = '14px serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(T.icon, x, y - 2);
+  }
+}
+
+// --- PÁLYA KIRAJZOLÁSA ---
+function render() {
+  ctx.clearRect(0, 0, CW, CH);
+  for (let r = 0; r < R; r++)
+    for (let c = 0; c < C; c++)
+      drawTile(r, c, st.curLv, st.levels[st.curLv][r][c],
+        st.sel && st.sel[0] === r && st.sel[1] === c);
+  updateHUD();
+}
+
+// --- EGÉR → RÁCSKOORDINÁTA ---
+function rcFromMouse(mx, my) {
+  const ox = mx - CW / 2, oy = my - 90 + st.curLv * LIFT;
+  const c = Math.round((ox / (TW / 2) + oy / (TH / 2)) / 2);
+  const r = Math.round((oy / (TH / 2) - ox / (TW / 2)) / 2);
+  if (r >= 0 && r < R && c >= 0 && c < C) return [r, c];
+  return null;
+}
+
+canvas.onclick = function(e) {
+  if (st.gameOver) return;
+  const rect = canvas.getBoundingClientRect();
+  const rc = rcFromMouse(e.clientX - rect.left, e.clientY - rect.top);
+  if (!rc) return;
+  st.sel = rc;
+  handleClick(rc[0], rc[1]);
+};
+
+// --- KATTINTÁS KEZELŐ ---
+function handleClick(r, c) {
+  const g = st.levels[st.curLv];
+  const t = g[r][c];
+
+  if (!st.mode) {
+    st.log = isEnemy(r, c, st.curLv)
+      ? `👹 Ork cella — nyomj ⚔️ Támadás-t!`
+      : `Cella: <b>${t}</b>`;
+    render(); return;
+  }
+
+  if (st.mode === 'expand') {
+    if (!canExpand(r, c)) {
+      st.log = t === 'mountain' ? '<b>⛰️ Hegyre nem terjeszkedhetsz!</b>'
+             : (t !== 'empty' && t !== 'forest') ? `<b>Foglalt: ${t}</b>`
+             : '<b>Csak szomszédos zöld cellára! (zöld keret mutatja)</b>';
+      render(); return;
+    }
+    if (st.gold < 3) { st.log = `<b>Kell 3💰, van ${st.gold}💰</b>`; render(); return; }
+    st.gold -= 3;
+    if (t === 'forest') st.wood += 3;
+    g[r][c] = 'mine';
+    st.log = t === 'forest' ? '🌲 Erdőt foglaltál el! +3🌲' : '✅ Terjeszkedtél!';
+    clearMode();
+  }
+  else if (st.mode === 'tower') {
+    if (!isMine(r, c, st.curLv)) { st.log = '<b>Csak saját cellára! (lila keret)</b>'; render(); return; }
+    if (t === 'tower') { st.log = '<b>Már van itt torony!</b>'; render(); return; }
+    if (st.gold < 4 || st.wood < 2) {
+      st.log = `<b>Kell 4💰+2🌲, van ${st.gold}💰 ${st.wood}🌲</b>`; render(); return;
+    }
+    st.gold -= 4; st.wood -= 2;
+    g[r][c] = 'tower';
+    st.log = '🗼 Varázstorony felépült! Hatótáv 3 cellára nő.';
+    clearMode();
+  }
+  else if (st.mode === 'attack') {
+    if (!isEnemy(r, c, st.curLv)) { st.log = '<b>Kattints egy 👹 piros keretes orkra!</b>'; render(); return; }
+    if (!canAttack(r, c)) {
+      st.log = `<b>Túl messze! Hatótáv: ${countTowers() > 0 ? 3 : 1} cella. Terjeszkedj közelebb vagy építs 🗼 tornyot!</b>`;
+      render(); return;
+    }
+    const dmg = 2 + countTowers() * 2;
+    st.ehp = Math.max(0, st.ehp - dmg);
+    g[r][c] = 'mine';
+    st.log = `⚔️ Ork megölve! -${dmg} HP. Összesített Ork HP: ${st.ehp}`;
+    clearMode();
+    checkLevelClear();
+  }
+}
+
+// --- SZINT TELJESÍTÉS ELLENŐRZÉSE ---
+function checkLevelClear() {
+  if (countEnemies(st.curLv) === 0) {
+    const nextLv = st.curLv + 1;
+    if (nextLv >= LEVELS) {
+      showOverlay('🏆 GYŐZELEM!', 'Az összes szintet megtisztítottad! A birodalom szabad!', null);
+      st.gameOver = true;
+    } else {
+      showOverlay(
+        `✅ ${LEVEL_NAMES[st.curLv]} megtisztítva!`,
+        `Következő: ${LEVEL_NAMES[nextLv]} — ${LEVEL_FLAVOR[nextLv]}`,
+        () => goToLevel(nextLv)
+      );
+    }
+  }
+}
+
+// --- SZINTVÁLTÁS ---
+function goToLevel(l) {
+  st.curLv = l;
+  st.gold += 10;
+  st.wood += 5;
+  st.mode = null;
+  st.sel = null;
+  document.querySelectorAll('.tab').forEach((b, i) => b.classList.toggle('on', i === l));
+  document.querySelectorAll('#actions button').forEach(b => b.classList.remove('on'));
+  document.getElementById('hint').textContent = '';
+  st.log = `⚔️ <b>${LEVEL_NAMES[l]}</b> — ${LEVEL_FLAVOR[l]} Kaptál +10💰 +5🌲 bónuszt!`;
+  render();
+}
+
+// --- OVERLAY (szintváltó / győzelem képernyő) ---
+let overlayCallback = null;
+function showOverlay(title, sub, cb) {
+  overlayCallback = cb;
+  document.getElementById('overlay-title').textContent = title;
+  document.getElementById('overlay-sub').textContent = sub;
+  document.getElementById('overlay-btn').textContent = cb ? 'Következő szint →' : 'Újrakezdés';
+  document.getElementById('overlay').classList.add('show');
+}
+document.getElementById('overlay-btn').onclick = function() {
+  document.getElementById('overlay').classList.remove('show');
+  if (overlayCallback) overlayCallback();
+  else location.reload();
+};
+
+// --- MÓD TÖRLÉSE ---
+function clearMode() {
+  st.mode = null;
+  document.querySelectorAll('#actions button').forEach(b => b.classList.remove('on'));
+  document.getElementById('hint').textContent = '';
+  render();
+}
+
+// --- ELLENSÉG AI ---
+// Minden ork a legközelebbi saját cella felé mozdul
+// Toronynál visszapattan és -3 HP-t vesz el
+function enemyAI() {
+  if (st.ehp <= 0 || st.gameOver) return;
+  const dirs = [[-1,0],[1,0],[0,-1],[0,1]];
+  const msgs = [];
+  const g = st.levels[st.curLv];
+  const snap = [];
+  for (let r = 0; r < R; r++)
+    for (let c = 0; c < C; c++)
+      if (g[r][c] === 'enemy') snap.push([r, c]);
+
+  for (const [er, ec] of snap) {
+    // Legközelebbi saját cella keresése
+    let best = null, bd = 999;
+    for (let r = 0; r < R; r++)
+      for (let c = 0; c < C; c++)
+        if (isMine(r, c, st.curLv)) {
+          const d = Math.abs(r - er) + Math.abs(c - ec);
+          if (d < bd) { bd = d; best = [r, c]; }
+        }
+    if (!best) continue;
+
+    // Irányok rendezése: legjobb közelítés először
+    const sorted = [...dirs].sort((a, b) =>
+      (Math.abs(er + a[0] - best[0]) + Math.abs(ec + a[1] - best[1])) -
+      (Math.abs(er + b[0] - best[0]) + Math.abs(ec + b[1] - best[1]))
+    );
+
+    for (const [dr, dc] of sorted) {
+      const nr = er + dr, nc = ec + dc;
+      if (nr < 0 || nr >= R || nc < 0 || nc >= C) continue;
+      const nt = g[nr][nc];
+      if (nt === 'mountain') continue;
+      if (nt === 'tower') {
+        st.ehp = Math.max(0, st.ehp - 3);
+        msgs.push(`🗼 Torony visszaverte az orkot! (-3 HP)`);
+        break;
+      } else if (isMine(nr, nc, st.curLv)) {
+        g[nr][nc] = 'enemy'; g[er][ec] = 'empty';
+        if (nt === 'capital') {
+          msgs.push('<b>💀 Az ork elfoglalta a fővárosod! Játék vége!</b>');
+          st.gameOver = true;
+        } else {
+          msgs.push(`👹 Ork elfoglalt egy területet!`);
+        }
+        break;
+      } else if (nt === 'empty' || nt === 'forest') {
+        g[nr][nc] = 'enemy'; g[er][ec] = 'empty'; break;
+      }
+    }
+    if (st.gameOver) return;
+  }
+  if (msgs.length) st.log += `<br>${msgs[msgs.length - 1]}`;
+}
+
+// --- KÖR VÉGE ---
+function endRound() {
+  if (st.gameOver) return;
+  st.round++;
+  let inc = 0, winc = 0;
+  const g = st.levels[st.curLv];
+  for (let r = 0; r < R; r++)
+    for (let c = 0; c < C; c++) {
+      if (isMine(r, c, st.curLv)) inc++;
+      if (g[r][c] === 'forest') winc++;
+    }
+  st.gold += inc;
+  st.wood += Math.floor(winc / 2);
+  st.log = `⏭ Kör vége. +${inc}💰${winc > 0 ? ' +' + Math.floor(winc/2) + '🌲' : ''}.`;
+  enemyAI();
+  clearMode();
+}
+
+// --- HUD FRISSÍTÉS ---
+function updateHUD() {
+  document.getElementById('v-round').textContent = st.round;
+  document.getElementById('v-gold').textContent = st.gold;
+  document.getElementById('v-wood').textContent = st.wood;
+  let land = 0, towers = 0;
+  for (let l = 0; l < LEVELS; l++)
+    for (let r = 0; r < R; r++)
+      for (let c = 0; c < C; c++) {
+        if (isMine(r, c, l)) land++;
+        if (st.levels[l][r][c] === 'tower') towers++;
+      }
+  document.getElementById('v-land').textContent = land;
+  document.getElementById('v-towers').textContent = towers;
+  document.getElementById('v-ehp').textContent = st.ehp;
+  document.getElementById('log').innerHTML = st.log;
+  document.getElementById('b-expand').disabled = st.gold < 3;
+  document.getElementById('b-tower').disabled = st.gold < 4 || st.wood < 2;
+}
+
+// --- MÓD BEÁLLÍTÁSA ---
+function setMode(m) {
+  if (st.gameOver) return;
+  st.mode = st.mode === m ? null : m;
+  st.sel = null;
+  document.querySelectorAll('#actions button').forEach(b => b.classList.remove('on'));
+  const map = { expand: 'b-expand', tower: 'b-tower', attack: 'b-attack' };
+  if (st.mode && map[st.mode]) document.getElementById(map[st.mode]).classList.add('on');
+  const hints = {
+    expand: '🟢 Zöld keret = terjeszkedhető cella.',
+    tower:  '🟣 Lila keret = torony ide kerülhet.',
+    attack: '🔴 Piros keret = támadható ork. Kattints rá! (Toronnyal messzebb is elérsz.)'
+  };
+  document.getElementById('hint').textContent = st.mode ? hints[st.mode] : '';
+  render();
+}
+
+// --- SZINT FÜLEK LÉTREHOZÁSA ---
+const tabsEl = document.getElementById('tabs');
+LEVEL_NAMES.forEach((name, l) => {
+  const b = document.createElement('div');
+  b.className = 'tab' + (l === 0 ? ' on' : '');
+  b.textContent = name;
+  b.onclick = () => {
+    st.curLv = l; st.sel = null;
+    document.querySelectorAll('.tab').forEach((x, i) => x.classList.toggle('on', i === l));
+    render();
+  };
+  tabsEl.appendChild(b);
+});
+
+// --- GOMBOK ---
+document.getElementById('b-expand').onclick = () => setMode('expand');
+document.getElementById('b-tower').onclick  = () => setMode('tower');
+document.getElementById('b-attack').onclick = () => setMode('attack');
+document.getElementById('b-end').onclick    = endRound;
+
+// --- INDÍTÁS ---
+initLevels();
+render();
+</script>
+</body>
+</html>
